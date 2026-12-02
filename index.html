@@ -168,12 +168,13 @@ td img { width: 32px; height: 32px; }
     <li><strong>Median:</strong> The middle result.</li>
     <li><strong>Q3:</strong> The 75th percentile.</li>
     <li><strong>Ceiling:</strong> The upper end of typical results (upper whisker).</li>
-    <li><strong>Overall:</strong> Average of the ranks for all three metrics across the selected gates. Lower is better.</li>
+    <li><strong>Metric rankings:</strong> Add a build’s gate ranks for that metric. The lowest total places first.</li>
+    <li><strong>Overall:</strong> Add the Median, Q3 and Ceiling ranks separately for every selected comparison. With all 12 comparisons, the minimum is 36 points. The lowest total places first.</li>
   </ul>
   <details>
     <summary>Data and tier cutoffs</summary>
     <p>Dec. 2 snapshot from the Nov. 18 balance patch. Full source Combat Power range (1,000 to under 15,000), all item levels, standard clear filters.</p>
-    <p>DPS ranks use nDPS (damage excluding support buffs). DPS tiers use average rank: S ≤ 8, A ≤ 18, B ≤ 30, C ≤ 42, D above 42. Support tiers S through C follow first through fourth place, with ties sharing a tier.</p>
+    <p>DPS ranks use nDPS (damage excluding support buffs). DPS tiers follow placement in the selected ranking (S 1–8, A 9–18, B 19–30, C 31–42, D 43+). Support tiers S through C follow first through fourth place. Tied builds share a rank and tier.</p>
   </details>
   <a class="source" href="https://lostark.bible/stats/raids" target="_blank" rel="noopener">Lost Ark Bible raid statistics</a>
 </section>
@@ -209,36 +210,42 @@ function selected() {
 
 function ranking(buildNames, data) {
   const keys = selected();
-  const activeMetrics = metric === 'Overall' ? metrics : [metric.toLowerCase()];
   if (!keys.length) return [];
 
   const rows = [];
   for (const name of buildNames) {
     const builds = keys.map(key => data[key]?.[name]);
     if (builds.some(build => !build)) continue;
-    const points = builds.reduce((sum, build) => {
-      return sum + activeMetrics.reduce((subtotal, metricName) => subtotal + build[metricName + 'Rank'], 0);
-    }, 0);
-    rows.push({
-      name,
-      points,
-      score: points / (keys.length * activeMetrics.length),
-      limited: builds.some(build => build.count < 100),
-    });
+    const metricPoints = Object.fromEntries(metrics.map(metricName => [
+      metricName, builds.reduce((sum, build) => sum + build[metricName + 'Rank'], 0),
+    ]));
+    rows.push({name, metricPoints, limited: builds.some(build => build.count < 100)});
+  }
+
+  for (const row of rows) {
+    row.points = metric === 'Overall'
+      ? metrics.reduce((sum, metricName) => sum + row.metricPoints[metricName], 0)
+      : row.metricPoints[metric.toLowerCase()];
   }
   rows.sort((a, b) => a.points - b.points || a.name.localeCompare(b.name));
   rows.forEach(row => row.rank = 1 + rows.filter(other => other.points < row.points).length);
   return rows;
 }
 
-const tier=s=>s<=8?'S':s<=18?'A':s<=30?'B':s<=42?'C':'D';
+function tier(rank) {
+  if (rank <= 8) return 'S';
+  if (rank <= 18) return 'A';
+  if (rank <= 30) return 'B';
+  if (rank <= 42) return 'C';
+  return 'D';
+}
 function img(n){return `<img src="${icons[n]}" alt="">`;}
 const modes=[['All','All included modes'],['Normal','Normal'],['Hard','Hard'],['Nightmare','Nightmare'],['Level3','Level 3']];
 function render(){const rows=ranking(names,populations),filtered=rows.filter(r=>(r.name+' '+classes[r.name]).toLowerCase().includes(query));el('title').textContent=raid==='Overall'?'DPS Tier List':'DPS Tier List · '+raid;el('raids').innerHTML=raids.map(r=>`<button class="raid ${r===raid?'active':''}" data-raid="${r}">${r==='Overall'?'<span class=raidcollage>'+['Kazeros','Serca','Cathedral','Belgardin'].map(x=>`<img src="${raidImages[x]}" alt="">`).join('')+'</span>':`<img class="raidimage" src="${raidImages[r]}" alt="">`}<span class="raidlabel">${r==='Overall'?'All four raids':r}<small>${r==='Overall'?`${gates.length} comparisons · 8 gates`:r==='Cathedral'?'Level 3':r==='Kazeros'?'Hard only':r==='Serca'?'Hard + Nightmare':'Normal + Hard'}</small></span></button>`).join('');const raidKeys=gates.filter(k=>raid==='Overall'||k.startsWith(raid+'-'));
 el('difficulties').innerHTML=modes.filter(([mode])=>mode==='All'||raidKeys.some(k=>k.includes('-'+mode+'-'))).map(([v,t])=>`<button class="${v===difficulty?'active':''}" data-difficulty="${v}">${t}</button>`).join('');
-el('gates').innerHTML=['Both','G1','G2'].map(g=>`<button class="${g===gate?'active':''}" data-gate="${g}">${g==='Both'?'Both gates':g==='G1'?'Gate 1':'Gate 2'}</button>`).join('');el('metrics').innerHTML=['Overall','Median','Q3','Ceiling'].map(m=>`<button class="${m===metric?'active':''}" data-metric="${m}">${m}</button>`).join('');el('viewnote').textContent=`${selected().length} comparisons · ${metric}`;
-el('board').innerHTML=Object.keys(colors).map(t=>{let rs=filtered.filter(r=>tier(r.score)===t);return rs.length?`<div class="tier" style="--tier:${colors[t]}"><div class="letter">${t}</div><div class="cards">${rs.map(r=>`<button class="build" data-build="${esc(r.name)}">${img(r.name)}<span><b>${esc(r.name)}</b><small>${esc(classes[r.name])}</small><small><span class="num">#${r.rank} · ${r.score.toFixed(2)}</span> avg. rank${r.limited?' <span class="limited">◌ Limited</span>':''}</small></span></button>`).join('')}</div></div>`:'';}).join('')||'<div class="empty">No matching builds.</div>';
-el('thead').innerHTML='<tr><th>Build / selected rank</th>'+selected().map(k=>`<th>${label(k)}<br>Median / Q3 / Ceiling</th>`).join('')+'</tr>';el('tbody').innerHTML=filtered.map(r=>`<tr data-build="${esc(r.name)}"><td>${img(r.name)}<b>${esc(r.name)}</b><small>#${r.rank} · ${r.score.toFixed(2)} avg. rank</small></td>${selected().map(k=>{let p=populations[k][r.name];return `<td>${p?p.median.toFixed(1)+' / '+p.q3.toFixed(1)+' / '+p.ceiling.toFixed(1)+'M':'—'}</td>`;}).join('')}</tr>`).join('');renderSupports();}
+el('gates').innerHTML=['Both','G1','G2'].map(g=>`<button class="${g===gate?'active':''}" data-gate="${g}">${g==='Both'?'Both gates':g==='G1'?'Gate 1':'Gate 2'}</button>`).join('');el('metrics').innerHTML=['Overall','Median','Q3','Ceiling'].map(m=>`<button class="${m===metric?'active':''}" data-metric="${m}">${m}</button>`).join('');el('viewnote').textContent=`${selected().length} comparisons · ${metric}${metric==='Overall'?' · '+selected().length*metrics.length+' ranks':''}`;
+el('board').innerHTML=Object.keys(colors).map(t=>{let rs=filtered.filter(r=>tier(r.rank)===t);return rs.length?`<div class="tier" style="--tier:${colors[t]}"><div class="letter">${t}</div><div class="cards">${rs.map(r=>`<button class="build" data-build="${esc(r.name)}">${img(r.name)}<span><b>${esc(r.name)}</b><small>${esc(classes[r.name])}</small><small><span class="num">#${r.rank} · ${r.points}</span> pts${r.limited?' <span class="limited">◌ Limited</span>':''}</small></span></button>`).join('')}</div></div>`:'';}).join('')||'<div class="empty">No matching builds.</div>';
+el('thead').innerHTML='<tr><th>Build / selected rank</th>'+selected().map(k=>`<th>${label(k)}<br>Median / Q3 / Ceiling</th>`).join('')+'</tr>';el('tbody').innerHTML=filtered.map(r=>`<tr data-build="${esc(r.name)}"><td>${img(r.name)}<b>${esc(r.name)}</b><small>#${r.rank} · ${r.points} pts</small></td>${selected().map(k=>{let p=populations[k][r.name];return `<td>${p?p.median.toFixed(1)+' / '+p.q3.toFixed(1)+' / '+p.ceiling.toFixed(1)+'M':'—'}</td>`;}).join('')}</tr>`).join('');renderSupports();}
 function renderSupports() {
   const rows = ranking(supportNames, supportPopulations);
   const modeName = modes.find(([value]) => value === difficulty)[1];
@@ -248,16 +255,21 @@ function renderSupports() {
   el('support-board').innerHTML = ['S', 'A', 'B', 'C'].map((letter, index) => {
     const builds = rows.filter(row => row.rank === index + 1);
     if (!builds.length) return '';
-    const cards = builds.map(row => `<button class="build" data-support="${esc(row.name)}">${img(row.name)}<span><b>${esc(row.name)}</b><small>${esc(classes[row.name])}</small><small><span class="num">#${row.rank} · ${row.points}</span> rank points</small></span></button>`).join('');
+    const cards = builds.map(row => `<button class="build" data-support="${esc(row.name)}">${img(row.name)}<span><b>${esc(row.name)}</b><small>${esc(classes[row.name])}</small><small><span class="num">#${row.rank} · ${row.points}</span> pts</small></span></button>`).join('');
     return `<div class="tier" style="--tier:${colors[letter]}"><div class="letter">${letter}</div><div class="cards">${cards}</div></div>`;
   }).join('') || '<div class="empty">No support data for this selection.</div>';
 }
 
 function show(name, isSupport = false){
 const data = isSupport ? supportPopulations : populations;
+const buildNames = isSupport ? supportNames : names;
+const result = ranking(buildNames, data).find(row => row.name === name);
+const breakdown = metric === 'Overall' && result
+  ? `<p>Median ${result.metricPoints.median} + Q3 ${result.metricPoints.q3} + Ceiling ${result.metricPoints.ceiling} = <strong>${result.points} points</strong></p>`
+  : '';
 const unit = isSupport ? 'rContribution (% of party damage)' : 'nDPS in millions';
 const format = isSupport ? value => (value * 100).toFixed(2) + '%' : value => value.toFixed(1) + 'M';
-el('detailbody').innerHTML=`<div class="kicker">${esc(classes[name])}</div><h2>${img(name)}${esc(name)}</h2><p class="muted">${unit} · ranks are per gate</p><div class="tablewrap"><table><thead><tr><th>Encounter</th><th>Median</th><th>Rank</th><th>Q3</th><th>Rank</th><th>Ceiling</th><th>Rank</th><th>Logs</th></tr></thead><tbody>${gates.map(k=>{const p=data[k][name];if(!p)return `<tr><td>${label(k)}</td><td colspan=7>No recorded data</td></tr>`;return `<tr><td>${label(k)}</td><td>${format(p.median)}</td><td>#${p.medianRank}</td><td>${format(p.q3)}</td><td>#${p.q3Rank}</td><td>${format(p.ceiling)}</td><td>#${p.ceilingRank}</td><td class="${p.count<100?'limited':''}">${p.count.toLocaleString()}${p.count<100?' ◌':''}</td></tr>`;}).join('')}</tbody></table></div>`;el('detail').showModal();}
+el('detailbody').innerHTML=`<div class="kicker">${esc(classes[name])}</div><h2>${img(name)}${esc(name)}</h2>${breakdown}<p class="muted">${unit} · ranks are per gate</p><div class="tablewrap"><table><thead><tr><th>Encounter</th><th>Median</th><th>Rank</th><th>Q3</th><th>Rank</th><th>Ceiling</th><th>Rank</th><th>Logs</th></tr></thead><tbody>${gates.map(k=>{const p=data[k][name];if(!p)return `<tr><td>${label(k)}</td><td colspan=7>No recorded data</td></tr>`;return `<tr><td>${label(k)}</td><td>${format(p.median)}</td><td>#${p.medianRank}</td><td>${format(p.q3)}</td><td>#${p.q3Rank}</td><td>${format(p.ceiling)}</td><td>#${p.ceilingRank}</td><td class="${p.count<100?'limited':''}">${p.count.toLocaleString()}${p.count<100?' ◌':''}</td></tr>`;}).join('')}</tbody></table></div>`;el('detail').showModal();}
 document.addEventListener('click',e=>{let b=e.target.closest('[data-raid],[data-gate],[data-metric],[data-build],[data-support],[data-difficulty]');if(!b)return;if(b.dataset.support){show(b.dataset.support,true);return;}if(b.dataset.build){show(b.dataset.build);return;}if(b.dataset.raid){raid=b.dataset.raid;gate='Both';if(!selected().length)difficulty='All';}if(b.dataset.difficulty)difficulty=b.dataset.difficulty;if(b.dataset.gate)gate=b.dataset.gate;if(b.dataset.metric)metric=b.dataset.metric;render();});el('search').addEventListener('input',e=>{query=e.target.value.toLowerCase();render();});el('close').onclick=()=>el('detail').close();el('detail').addEventListener('click',e=>{if(e.target===el('detail')){let r=el('detail').getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)el('detail').close();}});el('download').onclick=()=>{const quote=s=>'"'+String(s).replace(/"/g,'""')+'"';const csv=[['Raid / difficulty / gate','Build','Class','Logs','Median nDPS (M)','Q3 nDPS (M)','Ceiling nDPS (M)','Median rank','Q3 rank','Ceiling rank'],...gates.flatMap(k=>names.map(n=>{const p=populations[k][n];if(!p)return[k,n,classes[n],0,'','','','','',''];return[k,n,classes[n],p.count,p.median,p.q3,p.ceiling,p.medianRank,p.q3Rank,p.ceilingRank];}))].map(r=>r.map(quote).join(',')).join('\r\n');const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download='imdefild-december-2026-dps.csv';a.click();URL.revokeObjectURL(a.href);};
 el('heroart').innerHTML=['Mayhem','Loyal Companion','Supreme Art','Order of the Emperor','Igniter','First Intention','Lunar Voice','Peacemaker','Ferality','Berserker Technique','Time to Hunt','Reflux'].map(img).join('');render();
 })().catch(e=>{document.getElementById('board').textContent='Unable to load the snapshot. Please reload the page.';console.error(e);});
